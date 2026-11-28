@@ -29,7 +29,7 @@ uniform float groove_strength : hint_range(0.0, 0.5) = 0.14;
 uniform vec4 crest_color : source_color = vec4(0.56, 0.88, 0.32, 1.0);
 uniform vec4 sap_charge_color : source_color = vec4(0.98, 0.52, 0.22, 1.0);
 uniform float idle_alpha : hint_range(0.2, 1.0) = 1.0;
-uniform float impact_alpha : hint_range(0.2, 1.0) = 0.80;
+uniform float impact_alpha : hint_range(0.2, 1.0) = 0.90;
 
 group_uniforms toon_shading;
 uniform int cuts : hint_range(1, 6) = 3;
@@ -59,20 +59,15 @@ varying float v_flat_w;
 varying float v_charge;
 varying float v_remain;
 
-float compute_flat_weight(float u, float phase) {
-	if (phase <= 0.55) {
-		return 0.0;
-	} else if (phase <= 1.0) {
-		float s = (phase - 0.55) / 0.45;
-		float lw = clamp(s * 1.30 - u * 0.30, 0.0, 1.0);
-		return lw * lw * (3.0 - 2.0 * lw);
-	} else if (phase <= 1.35) {
-		return 1.0;
-	} else {
-		float r = (phase - 1.35) / 0.65;
-		float lw = clamp(1.0 - (r * 1.28 - u * 0.28), 0.0, 1.0);
-		return lw * lw * (3.0 - 2.0 * lw);
-	}
+float ease3(float x) {
+	float c = clamp(x, 0.0, 1.0);
+	return c * c * (3.0 - 2.0 * c);
+}
+
+float compute_ground_weight(float phase) {
+	float w_in = smoothstep(0.60, 0.75, phase);
+	float w_out = 1.0 - smoothstep(1.62, 1.92, phase);
+	return clamp(w_in * w_out, 0.0, 1.0);
 }
 
 vec3 eval_whip_spine(float u, float phase, float t_now) {
@@ -90,7 +85,7 @@ vec3 eval_whip_spine(float u, float phase, float t_now) {
 	}
 	coil_extra += r_antic * 0.45 + r_ease * 0.85;
 
-	float w = compute_flat_weight(u, phase);
+	float w_ground = compute_ground_weight(phase);
 	float u_eff = u * mix(0.18, 1.0, remain);
 
 	float tip_curl = clamp((u_eff - 0.50) / 0.50, 0.0, 1.0);
@@ -104,25 +99,45 @@ vec3 eval_whip_spine(float u, float phase, float t_now) {
 		h_y -= spiral_tip * idle_height * 0.12 * (1.0 - cos(su * 3.14159));
 		h_x += spiral_tip * idle_height * 0.16 * sin(su * 2.5);
 	}
-	float idle_sway = sin(t_now * 2.2 - u_eff * 3.2) * (0.05 + 0.10 * u_eff) * (1.0 - w);
+	float idle_sway = sin(t_now * 2.2 - u_eff * 3.2) * (0.05 + 0.10 * u_eff) * (1.0 - w_ground);
 	vec3 p_coil = vec3(h_x + idle_sway, max(0.02, h_y), h_z);
 
 	float bounce_y = 0.0;
 	if (phase >= 1.0 && phase < 1.35) {
 		float b_t = phase - 1.0;
-		bounce_y = exp(-b_t * 11.0) * abs(sin(b_t * 32.0)) * 0.20 * sin(u * 3.14159);
+		bounce_y = exp(-b_t * 11.0) * abs(sin(b_t * 32.0)) * 0.18 * sin(u * 3.14159);
 	}
-	vec3 p_slam = vec3(0.0, mix(0.34, 0.26, u) + bounce_y, u * slam_reach);
 
-	vec3 pos = mix(p_coil, p_slam, w);
+	// Two-stage Base Slam -> Ground Surge: slam down short (~4.4m) first, then surge forward along grass.
+	float surge_t = 0.0;
+	if (phase > 0.72 && phase <= 1.0) {
+		float st = clamp((phase - 0.72) / 0.28, 0.0, 1.0);
+		surge_t = 1.0 - pow(1.0 - st, 2.2);
+	} else if (phase > 1.0 && phase <= 1.35) {
+		surge_t = 1.0;
+	} else if (phase > 1.35) {
+		float rt = clamp((phase - 1.35) / 0.34, 0.0, 1.0);
+		surge_t = 1.0 - ease3(rt);
+	}
+	float down_w = 0.0;
+	if (phase > 0.55 && phase <= 0.74) {
+		down_w = ease3((phase - 0.55) / 0.19);
+	} else if (phase > 0.74 && phase <= 1.64) {
+		down_w = 1.0;
+	} else if (phase > 1.64) {
+		down_w = 1.0 - ease3((phase - 1.64) / 0.36);
+	}
+	float z_cur = mix(4.4, slam_reach, surge_t);
+	float surge_ripple = sin(surge_t * 3.14159) * exp(-pow((u - surge_t) * 3.4, 2.0)) * 0.34;
+	vec3 p_short = vec3(0.0, mix(0.32, 0.24, u) + surge_ripple + bounce_y, u * z_cur);
 
-	float swing_arc = sin(w * 3.14159);
-	pos.y += swing_arc * (1.15 + u * 2.65);
-	pos.x += swing_arc * sin(u * 3.8) * 1.05;
-	pos *= mix(0.18 + 0.82 * emerge_t, 1.0, w);
-	pos *= mix(mix(0.08, 1.0, pow(remain, 0.85)), 1.0, w);
-	pos.y += r_antic * 0.22 * u * (1.0 - w);
-	pos.y -= 0.24 * r_ease * (1.0 - w);
+	vec3 pos = mix(p_coil, p_short, down_w);
+	float chop_arc = sin(down_w * 3.14159) * (0.45 + 0.55 * u) * (1.0 - surge_t * 0.8);
+	pos.y += chop_arc * 0.85;
+	pos *= mix(0.18 + 0.82 * emerge_t, 1.0, w_ground);
+	pos *= mix(mix(0.08, 1.0, pow(remain, 0.85)), 1.0, w_ground);
+	pos.y += r_antic * 0.22 * u * (1.0 - w_ground);
+	pos.y -= 0.24 * r_ease * (1.0 - w_ground);
 	return pos;
 }
 
@@ -133,7 +148,7 @@ void vertex() {
 	float u = clamp(VERTEX.y, 0.0, 1.0);
 	float cx = VERTEX.x;
 	float cz = VERTEX.z;
-	float w = compute_flat_weight(u, slam_phase);
+	float w = compute_ground_weight(slam_phase);
 	v_flat_w = w;
 
 	float t_now = TIME;
@@ -218,8 +233,8 @@ void fragment() {
 		: 0.0;
 	ALBEDO = mix(base_col, mix(ink_color.rgb, contour_color.rgb, slam_t), max(idle_ink, slam_rim_contour));
 
-	float rim_op = (1.0 - ndv) * 0.10 * slam_t;
-	float alpha_slam = mix(idle_alpha, clamp(impact_alpha + rim_op, 0.65, 0.94), slam_t);
+	float rim_op = (1.0 - ndv) * 0.06 * slam_t;
+	float alpha_slam = mix(idle_alpha, clamp(impact_alpha + rim_op, 0.78, 0.97), slam_t);
 	EMISSION = vec3(0.0);
 	ALPHA = alpha_slam * smoothstep(0.0, 0.08, emerge_t) * smoothstep(0.0, 0.22, v_remain);
 }

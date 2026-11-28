@@ -59,7 +59,7 @@ static func _apply_woody_briar_uniforms(m: ShaderMaterial, is_whip: bool) -> voi
 		m.set_shader_parameter("spiral_tip", 0.18)
 		m.set_shader_parameter("crest_height", 0.14)
 		m.set_shader_parameter("idle_alpha", 1.0)
-		m.set_shader_parameter("impact_alpha", 0.80)
+		m.set_shader_parameter("impact_alpha", 0.90)
 		m.set_shader_parameter("retract_t", 0.0)
 
 
