@@ -29,8 +29,8 @@ static func _apply_woody_briar_uniforms(m: ShaderMaterial, is_whip: bool) -> voi
 	m.set_shader_parameter("wrap", 0.24)
 	m.set_shader_parameter("band_softness", 0.06)
 	m.set_shader_parameter("use_cloud_shadows", true)
-	m.set_shader_parameter("top_tint_amount", 0.28)
-	m.set_shader_parameter("groove_strength", 0.14)
+	m.set_shader_parameter("top_tint_amount", 0.16)
+	m.set_shader_parameter("groove_strength", 0.03)
 
 	m.set_shader_parameter("root_color", Color(0.32, 0.20, 0.12, 1.0))
 	m.set_shader_parameter("mid_color", Color(0.24, 0.36, 0.16, 1.0))
@@ -57,7 +57,9 @@ static func _apply_woody_briar_uniforms(m: ShaderMaterial, is_whip: bool) -> voi
 	else:
 		m.set_shader_parameter("contour_color", Color(0.10, 0.08, 0.06, 1.0))
 		m.set_shader_parameter("spiral_tip", 0.18)
-		m.set_shader_parameter("crest_height", 0.20)
+		m.set_shader_parameter("crest_height", 0.14)
+		m.set_shader_parameter("idle_alpha", 1.0)
+		m.set_shader_parameter("impact_alpha", 1.0)
 
 
 static func get_matte_vine_material() -> ShaderMaterial:

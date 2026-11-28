@@ -28,7 +28,7 @@ uniform float groove_strength : hint_range(0.0, 0.5) = 0.14;
 uniform vec4 crest_color : source_color = vec4(0.56, 0.88, 0.32, 1.0);
 uniform vec4 sap_charge_color : source_color = vec4(0.98, 0.52, 0.22, 1.0);
 uniform float idle_alpha : hint_range(0.2, 1.0) = 1.0;
-uniform float impact_alpha : hint_range(0.2, 0.9) = 0.64;
+uniform float impact_alpha : hint_range(0.2, 1.0) = 1.0;
 
 group_uniforms toon_shading;
 uniform int cuts : hint_range(1, 6) = 3;
@@ -143,14 +143,15 @@ void vertex() {
 
 	float tip_flare = 1.0 - 0.34 * pow(u, 2.6);
 	float base_comp = 1.0 + 0.24 * pow(clamp(1.0 - u / 0.09, 0.0, 1.0), 2.0);
-	float rad_x = mix(r_coil, (slam_width * 0.49 * tip_flare) / base_comp, w);
-	float rad_y = mix(r_coil, mix(0.20, 0.10, u), w);
+	float rad_x = mix(r_coil, (slam_width * 0.36 * tip_flare) / base_comp, w);
+	float rad_y = mix(r_coil, mix(0.36, 0.22, u), w);
 	float crest_push = COLOR.g * crest_height * mix(1.0, 0.72, w);
 
 	vec3 local_pos = P0 + R_side * (cx * rad_x) + N_up * (cz * rad_y + max(0.0, cz) * crest_push);
 	vec2 r_cz = vec2(cx, cz);
+	float n_rad_y = mix(rad_y + crest_push * 0.35, max(rad_y, rad_x * 0.72), w);
 	vec3 local_n = length(r_cz) > 0.001
-		? normalize(R_side * (cx / max(rad_x, 0.02)) + N_up * (cz / max(rad_y + crest_push * 0.35, 0.02)))
+		? normalize(R_side * (cx / max(rad_x, 0.02)) + N_up * (cz / max(n_rad_y, 0.02)))
 		: (u > 0.5 ? T : -T);
 
 	VERTEX = local_pos;
@@ -177,30 +178,21 @@ void fragment() {
 
 	vec3 base_col = mix(root_color.rgb, mid_color.rgb, smoothstep(0.04, 0.46, u));
 	base_col = mix(base_col, tip_color.rgb, smoothstep(0.46, 0.92, u));
-	base_col = mix(base_col, tip_color.rgb, smoothstep(0.35, 0.85, v_world_normal.y) * top_tint_amount);
+	base_col = mix(base_col, tip_color.rgb, smoothstep(0.35, 0.85, v_world_normal.y) * top_tint_amount * (1.0 - slam_t * 0.85));
 
 	float groove = 0.5 + 0.5 * sin(v_uv.x * 18.84955 + sin(u * 5.0) * 0.6);
 	base_col *= (1.0 - groove_strength * smoothstep(0.55, 0.95, groove));
-	base_col = mix(base_col, crest_color.rgb, crest_w * 0.55);
-
-	float sap_pulse = smoothstep(0.45, 0.96, sin(u * 10.0 - TIME * 4.2 + v_uv.x * 3.14159));
-	base_col = mix(base_col, mix(mid_color.rgb, crest_color.rgb, 0.50), slam_t * 0.34);
-	base_col = mix(base_col, sap_charge_color.rgb, v_charge * (0.12 + 0.08 * v_flat_w) * (0.35 + 0.50 * crest_w + 0.20 * sap_pulse));
+	base_col = mix(base_col, tip_color.rgb, crest_w * 0.08);
 
 	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float slam_rim_contour = (1.0 - smoothstep(0.16, 0.36, ndv)) * slam_t * 0.65 * (1.0 - crest_w * 0.45);
+	float slam_rim_contour = (1.0 - smoothstep(0.16, 0.36, ndv)) * slam_t * 0.24 * (1.0 - crest_w * 0.45);
 	float idle_ink = (ink_strength > 0.001)
 		? (1.0 - smoothstep(ink_width * 0.42, ink_width, ndv)) * ink_strength * (1.0 - slam_t) * (1.0 - crest_w * 0.45)
 		: 0.0;
 	ALBEDO = mix(base_col, mix(ink_color.rgb, contour_color.rgb, slam_t), max(idle_ink, slam_rim_contour));
 
-	float emit_w = crest_w * (0.30 + 0.55 * sap_pulse) + smoothstep(0.80, 1.0, u) * 0.25 + slam_t * (1.0 - ndv) * 0.45;
-	vec3 e_col = mix(crest_color.rgb, sap_charge_color.rgb, v_charge * 0.20 * (1.0 - slam_t));
-	vec3 slam_fill_emit = mix(mid_color.rgb, crest_color.rgb, 0.45) * slam_t * 0.38 * (1.0 - slam_rim_contour);
-	EMISSION = e_col * emit_w * (0.28 + 0.30 * v_charge) * (1.0 - slam_rim_contour * 0.85) + slam_fill_emit;
-
-	float edge_opacity = clamp(crest_w * 0.14 + slam_rim_contour * 0.20 + (1.0 - ndv) * 0.14, 0.0, 0.24);
-	ALPHA = mix(idle_alpha, clamp(impact_alpha + edge_opacity - 0.06, 0.50, 0.86), slam_t) * smoothstep(0.0, 0.08, emerge_t);
+	EMISSION = vec3(0.0);
+	ALPHA = mix(idle_alpha, impact_alpha, slam_t) * smoothstep(0.0, 0.08, emerge_t);
 }
 
 void light() {

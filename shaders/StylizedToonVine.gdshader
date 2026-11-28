@@ -90,16 +90,15 @@ void fragment() {
 	vine_col = mix(vine_col, tip_color.rgb, smoothstep(0.46, 0.92, u));
 	vine_col = mix(vine_col, tip_color.rgb, smoothstep(0.35, 0.85, v_world_normal.y) * top_tint_amount);
 
-	// Sculpted longitudinal ribs + glowing/bright dorsal wave crest
+	// Sculpted longitudinal ribs + subtle tip tint along dorsal crest
 	float groove = 0.5 + 0.5 * sin(v_uv.x * 18.84955 + sin(u * 5.0) * 0.6);
 	vine_col *= (1.0 - groove_strength * smoothstep(0.55, 0.95, groove) * w_body);
-	vine_col = mix(vine_col, crest_color.rgb, crest_w * 0.55);
+	vine_col = mix(vine_col, tip_color.rgb, crest_w * 0.08);
 
-	// Petal gradient + crisp outer rim warmth
-	float midrib = 1.0 - smoothstep(0.06, 0.22, abs(v_uv.x - 0.5) * 2.0);
-	float edge_x = smoothstep(0.62, 0.98, abs(v_uv.x - 0.5) * 2.0);
-	vec3 leaf_col = mix(petal_base_color.rgb, petal_tip_color.rgb, smoothstep(0.06, 0.86, u));
-	leaf_col = mix(leaf_col, petal_edge_tint.rgb, max(edge_x * 0.38, midrib * 0.22) * u);
+	// Smooth petal gradient with gentle edge warmth (no vertical center stripe)
+	float edge_x = smoothstep(0.72, 0.99, abs(v_uv.x - 0.5) * 2.0);
+	vec3 leaf_col = mix(petal_base_color.rgb, petal_tip_color.rgb, smoothstep(0.10, 0.88, u));
+	leaf_col = mix(leaf_col, petal_edge_tint.rgb, edge_x * 0.14 * smoothstep(0.35, 0.95, u));
 
 	vec3 base_col = vine_col * w_body + leaf_col * w_leaf + core_color.rgb * w_core;
 	float ao = mix(1.0, mix(0.72, 1.0, clamp(v_color.b, 0.0, 1.0)), ao_strength);
@@ -111,9 +110,7 @@ void fragment() {
 		ALBEDO = mix(ALBEDO, ink_color.rgb, ink_m);
 	}
 
-	float pulse = 0.80 + 0.20 * sin(TIME * 2.4 - u * 4.0);
-	EMISSION = core_color.rgb * (w_core * core_emit_strength * 0.16)
-		+ crest_color.rgb * (crest_w * 0.12 * pulse);
+	EMISSION = core_color.rgb * (w_core * core_emit_strength * 0.16);
 }
 
 void light() {
