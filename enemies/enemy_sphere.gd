@@ -15,6 +15,7 @@ extends CharacterBody3D
 const ArchetypeScript = preload("res://enemies/enemy_archetype_data.gd")
 const HazardScript = preload("res://world/enemy_hazard_effect.gd")
 const BossPropScript = preload("res://world/boss_mechanic_prop.gd")
+const WoodyBriarScript = preload("res://world/woody_briar_visuals.gd")
 
 signal defeated(enemy_id: int, area_idx: int)
 
@@ -37,8 +38,8 @@ var _trim_ring_a: MeshInstance3D = null
 var _trim_ring_b: MeshInstance3D = null
 var _role_prop_a: MeshInstance3D = null
 var _role_prop_b: MeshInstance3D = null
-var _plant_crown_root: Node3D = null
-var _plant_petal_pivots: Array[Node3D] = []
+var _briarbloom_mesh: MeshInstance3D = null
+var _briarbloom_is_closed: bool = false
 var _ward_shell_mesh: MeshInstance3D = null
 var _aegis_dome_mesh: MeshInstance3D = null
 var _aegis_dome_ring: MeshInstance3D = null
@@ -156,37 +157,18 @@ func _ready() -> void:
 		_ward_shell_mesh.visible = false
 		visual_root.add_child(_ward_shell_mesh)
 
-		_plant_crown_root = Node3D.new()
-		_plant_crown_root.name = "PlantCrownRoot"
-		_plant_crown_root.visible = false
-		visual_root.add_child(_plant_crown_root)
-
-		var bud_mesh := MeshInstance3D.new()
-		bud_mesh.name = "FloralBud"
-		bud_mesh.mesh = ArchetypeScript.get_sac_orb_mesh()
-		bud_mesh.material_override = ArchetypeScript.get_bloom_core_material()
-		bud_mesh.position = Vector3(0.0, 0.98, 0.0)
-		bud_mesh.scale = Vector3.ONE * 0.74
-		bud_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_plant_crown_root.add_child(bud_mesh)
-
-		_plant_petal_pivots.clear()
-		for p_i in range(5):
-			var p_ang: float = float(p_i) * (TAU / 5.0)
-			var pivot := Node3D.new()
-			pivot.name = "PetalPivot_%d" % p_i
-			pivot.position = Vector3(sin(p_ang) * 0.62, 0.42, cos(p_ang) * 0.62)
-			pivot.rotation = Vector3(0.0, p_ang, 0.0)
-			_plant_crown_root.add_child(pivot)
-
-			var leaf := MeshInstance3D.new()
-			leaf.name = "PetalBlade_%d" % p_i
-			leaf.mesh = ArchetypeScript.get_petal_mesh()
-			leaf.material_override = ArchetypeScript.get_petal_material()
-			leaf.position = Vector3(0.0, 0.0, 0.42)
-			leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			pivot.add_child(leaf)
-			_plant_petal_pivots.append(pivot)
+		_briarbloom_mesh = MeshInstance3D.new()
+		_briarbloom_mesh.name = "BriarbloomMesh"
+		_briarbloom_mesh.mesh = WoodyBriarScript.get_briarbloom_open_mesh()
+		_briarbloom_mesh.material_override = WoodyBriarScript.get_matte_vine_material()
+		_briarbloom_mesh.position = Vector3(0.0, -0.98, 0.0)
+		_briarbloom_mesh.cast_shadow = (
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if OS.has_feature("web")
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		)
+		_briarbloom_mesh.visible = false
+		visual_root.add_child(_briarbloom_mesh)
 
 	if _burrow_ring_inst == null:
 		_burrow_ring_inst = MeshInstance3D.new()
@@ -227,7 +209,7 @@ func _ready() -> void:
 		_aegis_dome_ring.visible = false
 		add_child(_aegis_dome_ring)
 
-	if OS.has_feature("web") and _contact_shadow_inst == null:
+	if _contact_shadow_inst == null:
 		_contact_shadow_inst = MeshInstance3D.new()
 		_contact_shadow_inst.name = "ContactShadow"
 		_contact_shadow_inst.mesh = ArchetypeScript.get_contact_shadow_mesh()
@@ -297,8 +279,13 @@ func _reset_statuses() -> void:
 	_deactivate_aegis_dome()
 	if _ward_shell_mesh:
 		_ward_shell_mesh.visible = false
-	if _plant_crown_root:
-		_plant_crown_root.visible = false
+	if _briarbloom_mesh:
+		_briarbloom_mesh.visible = false
+		_briarbloom_is_closed = false
+		_briarbloom_mesh.mesh = WoodyBriarScript.get_briarbloom_open_mesh()
+		_briarbloom_mesh.rotation = Vector3.ZERO
+	if sphere_mesh_inst:
+		sphere_mesh_inst.visible = true
 	if _burrow_ring_inst:
 		_burrow_ring_inst.visible = false
 	if _contact_shadow_inst:
@@ -350,9 +337,19 @@ func activate(
 		visual_root.scale = Vector3.ONE * (_base_radius * 0.2)
 		visual_root.rotation = Vector3.ZERO
 
+	var is_briarbloom: bool = (_archetype.archetype_id == ArchetypeScript.ArchetypeId.BOSS_BLIGHTWEAVER)
 	if _contact_shadow_inst:
-		_contact_shadow_inst.scale = Vector3(_base_radius * 2.45, 1.0, _base_radius * 2.45)
-		_contact_shadow_inst.visible = true
+		if OS.has_feature("web") or is_briarbloom:
+			var shadow_mult: float = 2.85 if is_briarbloom else 2.45
+			_contact_shadow_inst.material_override = (
+				WoodyBriarScript.get_contact_shadow_material()
+				if is_briarbloom
+				else ArchetypeScript.get_contact_shadow_material()
+			)
+			_contact_shadow_inst.scale = Vector3(_base_radius * shadow_mult, 1.0, _base_radius * shadow_mult)
+			_contact_shadow_inst.visible = true
+		else:
+			_contact_shadow_inst.visible = false
 
 	var is_boss: bool = ArchetypeScript.is_boss_archetype(_archetype.archetype_id)
 	if hp_bar_root:
@@ -400,6 +397,7 @@ func _configure_trim_visuals() -> void:
 		return
 	var aid: int = _archetype.archetype_id
 	var is_boss: bool = ArchetypeScript.is_boss_archetype(aid)
+	var is_briarbloom: bool = (aid == ArchetypeScript.ArchetypeId.BOSS_BLIGHTWEAVER)
 	_trim_ring_a.material_override = _archetype.trim_material
 	_trim_ring_b.material_override = _archetype.trim_material
 	if _burrow_ring_inst:
@@ -407,8 +405,10 @@ func _configure_trim_visuals() -> void:
 		_burrow_ring_inst.scale = Vector3.ONE * (_base_radius * 1.6)
 		_burrow_ring_inst.visible = false
 
-	_trim_ring_a.visible = (aid != ArchetypeScript.ArchetypeId.CHASER)
-	_trim_ring_b.visible = is_boss
+	if sphere_mesh_inst:
+		sphere_mesh_inst.visible = not is_briarbloom
+	_trim_ring_a.visible = (aid != ArchetypeScript.ArchetypeId.CHASER) and not is_briarbloom
+	_trim_ring_b.visible = is_boss and not is_briarbloom
 	_trim_ring_a.scale = Vector3.ONE
 	_trim_ring_b.scale = Vector3.ONE * 1.22
 
@@ -422,12 +422,13 @@ func _configure_trim_visuals() -> void:
 		_role_prop_b.scale = Vector3.ONE
 		_role_prop_b.rotation = Vector3.ZERO
 		_role_prop_b.material_override = _archetype.trim_material
-	if _plant_crown_root:
-		_plant_crown_root.visible = (aid == ArchetypeScript.ArchetypeId.BOSS_BLIGHTWEAVER)
-		_plant_crown_root.rotation = Vector3.ZERO
-		for piv in _plant_petal_pivots:
-			if piv:
-				piv.rotation_degrees.x = 8.0
+	if _briarbloom_mesh:
+		_briarbloom_mesh.visible = is_briarbloom
+		_briarbloom_is_closed = false
+		if is_briarbloom:
+			_briarbloom_mesh.mesh = WoodyBriarScript.get_briarbloom_open_mesh()
+			_briarbloom_mesh.material_override = WoodyBriarScript.get_matte_vine_material()
+			_briarbloom_mesh.rotation = Vector3.ZERO
 
 	match aid:
 		ArchetypeScript.ArchetypeId.DASHER:
@@ -496,8 +497,7 @@ func _configure_trim_visuals() -> void:
 				_role_prop_b.scale = Vector3(1.12, 1.12, 1.12)
 				_role_prop_b.visible = true
 		ArchetypeScript.ArchetypeId.BOSS_BLIGHTWEAVER:
-			_trim_ring_a.rotation_degrees = Vector3(24.0, 0.0, -24.0)
-			_trim_ring_b.rotation_degrees = Vector3(-42.0, 30.0, 32.0)
+			pass
 		ArchetypeScript.ArchetypeId.BOSS_CRYO_ARCHON:
 			_trim_ring_a.rotation_degrees = Vector3(16.0, 0.0, -28.0)
 			_trim_ring_b.rotation_degrees = Vector3(-18.0, 36.0, 28.0)
@@ -672,10 +672,14 @@ func _deactivate_aegis_dome() -> void:
 func _refresh_ward_shell() -> void:
 	if _ward_shell_mesh == null or health_comp == null:
 		return
-	if health_comp.is_impervious():
+	var is_briarbloom: bool = (
+		_archetype != null
+		and _archetype.archetype_id == ArchetypeScript.ArchetypeId.BOSS_BLIGHTWEAVER
+	)
+	if health_comp.is_impervious() and not is_briarbloom:
 		_ward_shell_mesh.visible = true
 		_ward_shell_mesh.material_override = ArchetypeScript.get_impervious_shell_material()
-	elif health_comp.has_armor():
+	elif health_comp.has_armor() and not is_briarbloom:
 		_ward_shell_mesh.visible = true
 		_ward_shell_mesh.material_override = ArchetypeScript.get_armor_shell_material()
 	else:
@@ -867,19 +871,28 @@ func _trigger_shock_chain(origin: Vector3, arc_dmg: float, max_targets: int) -> 
 		prev_pt = next_pt
 
 
+func _apply_body_override_material(mat: Material) -> void:
+	if sphere_mesh_inst:
+		sphere_mesh_inst.material_override = mat
+	if _briarbloom_mesh and _briarbloom_mesh.visible:
+		_briarbloom_mesh.material_override = mat
+
+
 func _refresh_body_material() -> void:
-	if sphere_mesh_inst == null or _archetype == null:
+	if _archetype == null:
 		return
 	if _burn_timer > 0.0:
-		sphere_mesh_inst.material_override = ArchetypeScript.get_status_burn_material()
+		_apply_body_override_material(ArchetypeScript.get_status_burn_material())
 	elif _poison_timer > 0.0 and _poison_stacks > 0:
-		sphere_mesh_inst.material_override = ArchetypeScript.get_status_poison_material()
+		_apply_body_override_material(ArchetypeScript.get_status_poison_material())
 	elif _frost_timer > 0.0 or _external_slow_timer > 0.0:
-		sphere_mesh_inst.material_override = ArchetypeScript.get_status_frost_material()
+		_apply_body_override_material(ArchetypeScript.get_status_frost_material())
 	elif is_vine_swarmer:
-		sphere_mesh_inst.material_override = ArchetypeScript.get_vine_swarmer_material()
+		_apply_body_override_material(ArchetypeScript.get_vine_swarmer_material())
+	elif _archetype.archetype_id == ArchetypeScript.ArchetypeId.BOSS_BLIGHTWEAVER:
+		_apply_body_override_material(WoodyBriarScript.get_matte_vine_material())
 	else:
-		sphere_mesh_inst.material_override = _archetype.body_material
+		_apply_body_override_material(_archetype.body_material)
 
 
 func _enter_burrow_dive_windup(tunnel_dir: Vector3) -> void:
@@ -935,7 +948,11 @@ func _complete_burrow_emerge() -> void:
 		visual_root.position = Vector3(0.0, _base_radius + 0.06, 0.0)
 		visual_root.scale = Vector3(_base_radius * 0.75, _base_radius * 1.45, _base_radius * 0.75)
 	if _contact_shadow_inst:
-		_contact_shadow_inst.visible = true
+		var is_briarbloom: bool = (
+			_archetype != null
+			and _archetype.archetype_id == ArchetypeScript.ArchetypeId.BOSS_BLIGHTWEAVER
+		)
+		_contact_shadow_inst.visible = OS.has_feature("web") or is_briarbloom
 	if health_comp and hp_bar_root and not _should_hide_overhead_hp() and health_comp.current_health < health_comp.max_health:
 		hp_bar_root.visible = true
 	if _biome_trait_id == 1 and (not multiplayer.has_multiplayer_peer() or multiplayer.is_server()):
@@ -1102,14 +1119,16 @@ func _step_visual_pose(delta: float) -> void:
 				if _role_prop_a:
 					_role_prop_a.scale = Vector3.ONE * 0.68
 
-	if _plant_crown_root and _plant_crown_root.visible:
+	if _briarbloom_mesh and _briarbloom_mesh.visible:
 		var is_imp: bool = (health_comp != null and health_comp.is_impervious())
-		_plant_crown_root.rotation.y += delta * (1.8 if is_imp else 0.7)
-		var petal_pitch: float = -58.0 if is_imp else (26.0 if _stagger_timer > 0.0 else (8.0 + sin(_bob_phase * 1.6) * 6.0))
-		var p_t: float = clampf(10.0 * delta, 0.0, 1.0)
-		for piv in _plant_petal_pivots:
-			if piv:
-				piv.rotation_degrees.x = lerpf(piv.rotation_degrees.x, petal_pitch, p_t)
+		if is_imp != _briarbloom_is_closed:
+			_briarbloom_is_closed = is_imp
+			_briarbloom_mesh.mesh = (
+				WoodyBriarScript.get_briarbloom_closed_mesh()
+				if is_imp
+				else WoodyBriarScript.get_briarbloom_open_mesh()
+			)
+		_briarbloom_mesh.rotation.y += delta * (0.85 if is_imp else 0.25)
 
 	if _ward_shell_mesh and _ward_shell_mesh.visible:
 		var pulse_w: float = 1.35 + 0.06 * sin(_bob_phase * 2.4)
@@ -1290,8 +1309,7 @@ func _physics_process(delta: float) -> void:
 						if visual_root:
 							visual_root.rotation.y = atan2(_action_dir.x, _action_dir.z)
 						_rpc_enemy_sightline(global_position, _action_dir, 4.8, 0.78, Color(1.0, 0.22, 0.28))
-						if sphere_mesh_inst:
-							sphere_mesh_inst.material_override = ArchetypeScript.get_hit_flash_material()
+						_apply_body_override_material(ArchetypeScript.get_hit_flash_material())
 						_hit_flash_timer = 0.20
 					elif dist > (_base_radius + 0.18):
 						desired_vel = dir * (_archetype.move_speed * speed_mult)
@@ -2087,8 +2105,7 @@ func _on_damaged(_amount: float, _hit_dir: Vector3) -> void:
 	if not _is_active_unit or _is_dying or _suppress_hit_flash:
 		return
 	_hit_flash_timer = 0.08
-	if sphere_mesh_inst:
-		sphere_mesh_inst.material_override = ArchetypeScript.get_hit_flash_material()
+	_apply_body_override_material(ArchetypeScript.get_hit_flash_material())
 	if visual_root:
 		visual_root.scale = Vector3(_base_radius * 1.12, _base_radius * 0.90, _base_radius * 1.12)
 
@@ -2116,8 +2133,7 @@ func _on_health_changed(current_hp: float, max_hp: float) -> void:
 					global_position += side
 					reset_physics_interpolation()
 				_hit_flash_timer = 0.14
-				if sphere_mesh_inst:
-					sphere_mesh_inst.material_override = ArchetypeScript.get_hit_flash_material()
+				_apply_body_override_material(ArchetypeScript.get_hit_flash_material())
 
 
 func _on_armor_changed(cur_arm: float, max_arm: float) -> void:
@@ -2236,8 +2252,7 @@ func _on_died() -> void:
 		_burrow_ring_inst.visible = false
 	if _contact_shadow_inst:
 		_contact_shadow_inst.visible = false
-	if sphere_mesh_inst:
-		sphere_mesh_inst.material_override = ArchetypeScript.get_hit_flash_material()
+	_apply_body_override_material(ArchetypeScript.get_hit_flash_material())
 	if visual_root:
 		visual_root.visible = true
 		visual_root.scale = Vector3.ONE * (_base_radius * 1.38)

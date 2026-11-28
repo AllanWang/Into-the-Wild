@@ -9,6 +9,8 @@ extends StaticBody3D
 ## - Biome 3 (Volcanic Caldera): Stepped hexagonal basalt columns & magma cross-bars
 ## - Biome 4 (Arcane Anomaly): Hextech containment pylons, halo rings & plasma rails
 
+const WoodyBriarScript = preload("res://world/woody_briar_visuals.gd")
+
 var pool: Node = null
 var bound_area_idx: int = -1
 
@@ -21,6 +23,8 @@ var _arches: Array[MeshInstance3D] = []
 var _beam_rails: Array[MeshInstance3D] = []
 var _spinners: Array[MeshInstance3D] = []
 var _buds: Array[MeshInstance3D] = []
+var _meadow_barrier_mesh: MeshInstance3D = null
+var _meadow_shadow_mesh: MeshInstance3D = null
 
 var _built_biome_id: int = -1
 var _is_erupting: bool = false
@@ -182,6 +186,8 @@ func _clear_visual_children() -> void:
 	_beam_rails.clear()
 	_spinners.clear()
 	_buds.clear()
+	_meadow_barrier_mesh = null
+	_meadow_shadow_mesh = null
 
 
 func _ensure_biome_geometry() -> void:
@@ -204,45 +210,24 @@ func _ensure_biome_geometry() -> void:
 
 
 func _build_meadow_vines() -> void:
-	for i in range(13):
-		var z_off: float = (0.15 if (i % 2 == 0) else -0.15)
-		var lean_z: float = (-0.19 if (i % 2 == 0) else 0.19)
-		var lean_x: float = sin(float(i) * 1.7) * 0.15
+	_meadow_barrier_mesh = MeshInstance3D.new()
+	_meadow_barrier_mesh.name = "MeadowVineBarrierMesh"
+	_meadow_barrier_mesh.mesh = WoodyBriarScript.get_vine_barrier_unit_mesh()
+	_meadow_barrier_mesh.material_override = WoodyBriarScript.get_matte_vine_material()
+	_meadow_barrier_mesh.cast_shadow = (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if OS.has_feature("web")
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	)
+	visuals_root.add_child(_meadow_barrier_mesh)
 
-		var stalk := MeshInstance3D.new()
-		stalk.mesh = _stalk_mesh
-		stalk.material_override = _vine_dark_mat if (i % 2 == 0) else _vine_moss_mat
-		stalk.position = Vector3(0.0, 0.76, z_off)
-		stalk.rotation = Vector3(lean_x, float(i) * 0.6, lean_z)
-		visuals_root.add_child(stalk)
-		_pillars.append(stalk)
-
-		for t_idx in range(2):
-			var thorn := MeshInstance3D.new()
-			thorn.mesh = _thorn_mesh
-			thorn.material_override = _vine_dark_mat
-			var ty: float = -0.15 + float(t_idx) * 0.48
-			var side: float = 1.0 if (t_idx == 0) else -1.0
-			thorn.position = Vector3(side * 0.14, ty, 0.08 * side)
-			thorn.rotation = Vector3(0.35 * side, 0.0, -0.85 * side)
-			stalk.add_child(thorn)
-
-		if i % 2 == 1:
-			var bud := MeshInstance3D.new()
-			bud.mesh = _bud_mesh
-			bud.material_override = _bud_locked_mat
-			bud.position = Vector3(0.0, 0.82, 0.0)
-			stalk.add_child(bud)
-			_buds.append(bud)
-
-	for a_idx in range(4):
-		var arch := MeshInstance3D.new()
-		arch.mesh = _arch_mesh
-		arch.material_override = _vine_moss_mat if (a_idx % 2 == 1) else _vine_dark_mat
-		arch.position = Vector3(0.0, 0.36, 0.0)
-		arch.rotation = Vector3(PI * 0.5, 0.0, sin(float(a_idx) * 2.1) * 0.16)
-		visuals_root.add_child(arch)
-		_arches.append(arch)
+	_meadow_shadow_mesh = MeshInstance3D.new()
+	_meadow_shadow_mesh.name = "MeadowContactShadow"
+	_meadow_shadow_mesh.mesh = WoodyBriarScript.get_contact_shadow_mesh()
+	_meadow_shadow_mesh.material_override = WoodyBriarScript.get_contact_shadow_material()
+	_meadow_shadow_mesh.position = Vector3(0.0, 0.025, 0.0)
+	_meadow_shadow_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visuals_root.add_child(_meadow_shadow_mesh)
 
 
 func _build_glacier_wall() -> void:
@@ -361,6 +346,13 @@ func _build_hextech_gate() -> void:
 
 
 func _layout_for_span(clean_span: float) -> void:
+	if _built_biome_id == 0 and _meadow_barrier_mesh != null:
+		var span_w: float = maxf(4.2, clean_span - 0.3)
+		_meadow_barrier_mesh.scale = Vector3(span_w / 3.56, 1.08, 1.05)
+		if _meadow_shadow_mesh != null:
+			_meadow_shadow_mesh.scale = Vector3(span_w * 1.08, 1.0, 2.15)
+		return
+
 	var visual_span: float = maxf(4.2, clean_span - 0.5)
 	for i in range(_pillars.size()):
 		var frac: float = float(i) / float(maxi(1, _pillars.size() - 1)) - 0.5
