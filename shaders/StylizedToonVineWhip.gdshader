@@ -14,6 +14,7 @@ uniform float slam_reach : hint_range(4.0, 26.0) = 10.5;
 uniform float slam_width : hint_range(1.0, 5.0) = 2.6;
 uniform float idle_height : hint_range(1.5, 6.0) = 3.8;
 uniform float emerge_t : hint_range(0.0, 1.0) = 1.0;
+uniform float retract_t : hint_range(0.0, 1.0) = 0.0;
 uniform float spiral_tip : hint_range(0.0, 1.0) = 0.18;
 uniform float base_radius : hint_range(0.2, 1.0) = 0.52;
 uniform float tip_radius : hint_range(0.02, 0.25) = 0.06;
@@ -28,7 +29,7 @@ uniform float groove_strength : hint_range(0.0, 0.5) = 0.14;
 uniform vec4 crest_color : source_color = vec4(0.56, 0.88, 0.32, 1.0);
 uniform vec4 sap_charge_color : source_color = vec4(0.98, 0.52, 0.22, 1.0);
 uniform float idle_alpha : hint_range(0.2, 1.0) = 1.0;
-uniform float impact_alpha : hint_range(0.2, 1.0) = 1.0;
+uniform float impact_alpha : hint_range(0.2, 1.0) = 0.80;
 
 group_uniforms toon_shading;
 uniform int cuts : hint_range(1, 6) = 3;
@@ -56,6 +57,7 @@ varying vec3 v_world_pos;
 varying vec3 v_world_normal;
 varying float v_flat_w;
 varying float v_charge;
+varying float v_remain;
 
 float compute_flat_weight(float u, float phase) {
 	if (phase <= 0.55) {
@@ -74,6 +76,11 @@ float compute_flat_weight(float u, float phase) {
 }
 
 vec3 eval_whip_spine(float u, float phase, float t_now) {
+	float r_antic = sin(clamp(retract_t / 0.24, 0.0, 1.0) * 3.14159);
+	float r_pull = clamp((retract_t - 0.16) / 0.84, 0.0, 1.0);
+	float r_ease = r_pull * r_pull;
+	float remain = 1.0 - r_ease;
+
 	float coil_extra = 0.0;
 	if (phase > 0.0 && phase <= 0.55) {
 		float p = phase / 0.55;
@@ -81,21 +88,23 @@ vec3 eval_whip_spine(float u, float phase, float t_now) {
 	} else if (phase > 0.55 && phase < 0.72) {
 		coil_extra = (1.0 - (phase - 0.55) / 0.17);
 	}
+	coil_extra += r_antic * 0.45 + r_ease * 0.85;
 
 	float w = compute_flat_weight(u, phase);
+	float u_eff = u * mix(0.18, 1.0, remain);
 
-	float tip_curl = clamp((u - 0.50) / 0.50, 0.0, 1.0);
-	float z_prog = clamp((u - 0.22) / 0.78, 0.0, 1.0);
-	float h_y = idle_height * (sin(u * 2.25) * 0.78 + 0.22 * u - pow(tip_curl, 1.45) * (0.36 + coil_extra * 0.14));
-	float h_z = idle_height * (-0.30 * sin(u * 2.576) * (1.0 + coil_extra * 0.68) + pow(z_prog, 1.50) * (0.58 - coil_extra * 0.16));
-	float h_x = idle_height * (0.32 * sin(u * 3.14159 * 1.15) - 0.15 * sin(u * 6.28318 * 0.85)) * (1.0 + coil_extra * 0.35);
-	if (spiral_tip > 0.02 && u > 0.74) {
-		float su = (u - 0.74) / 0.26;
+	float tip_curl = clamp((u_eff - 0.50) / 0.50, 0.0, 1.0);
+	float z_prog = clamp((u_eff - 0.22) / 0.78, 0.0, 1.0);
+	float h_y = idle_height * (sin(u_eff * 2.25) * 0.78 + 0.22 * u_eff - pow(tip_curl, 1.45) * (0.36 + coil_extra * 0.14));
+	float h_z = idle_height * (-0.30 * sin(u_eff * 2.576) * (1.0 + coil_extra * 0.68) + pow(z_prog, 1.50) * (0.58 - coil_extra * 0.16));
+	float h_x = idle_height * (0.32 * sin(u_eff * 3.14159 * 1.15) - 0.15 * sin(u_eff * 6.28318 * 0.85)) * (1.0 + coil_extra * 0.35);
+	if (spiral_tip > 0.02 && u_eff > 0.74) {
+		float su = (u_eff - 0.74) / 0.26;
 		h_z -= spiral_tip * idle_height * 0.20 * sin(su * 3.0);
 		h_y -= spiral_tip * idle_height * 0.12 * (1.0 - cos(su * 3.14159));
 		h_x += spiral_tip * idle_height * 0.16 * sin(su * 2.5);
 	}
-	float idle_sway = sin(t_now * 2.2 - u * 3.2) * (0.05 + 0.10 * u) * (1.0 - w);
+	float idle_sway = sin(t_now * 2.2 - u_eff * 3.2) * (0.05 + 0.10 * u_eff) * (1.0 - w);
 	vec3 p_coil = vec3(h_x + idle_sway, max(0.02, h_y), h_z);
 
 	float bounce_y = 0.0;
@@ -110,7 +119,10 @@ vec3 eval_whip_spine(float u, float phase, float t_now) {
 	float swing_arc = sin(w * 3.14159);
 	pos.y += swing_arc * (1.15 + u * 2.65);
 	pos.x += swing_arc * sin(u * 3.8) * 1.05;
-	pos.y *= mix(emerge_t, 1.0, w);
+	pos *= mix(0.18 + 0.82 * emerge_t, 1.0, w);
+	pos *= mix(mix(0.08, 1.0, pow(remain, 0.85)), 1.0, w);
+	pos.y += r_antic * 0.22 * u * (1.0 - w);
+	pos.y -= 0.24 * r_ease * (1.0 - w);
 	return pos;
 }
 
@@ -141,18 +153,33 @@ void vertex() {
 		r_coil *= sqrt(max(0.02, 1.0 - tip_t * tip_t * 0.96));
 	}
 
+	float r_pull = clamp((retract_t - 0.16) / 0.84, 0.0, 1.0);
+	float r_ease = r_pull * r_pull;
+	float remain = 1.0 - r_ease;
+	v_remain = remain;
+
+	float emerge_rad = mix(0.32 + 0.68 * emerge_t, 1.0, w);
+	float retract_rad = mix(mix(0.06, 1.0, pow(remain, 0.72)), 1.0, w);
+	float life_rad = emerge_rad * retract_rad;
+
 	float tip_flare = 1.0 - 0.34 * pow(u, 2.6);
 	float base_comp = 1.0 + 0.24 * pow(clamp(1.0 - u / 0.09, 0.0, 1.0), 2.0);
-	float rad_x = mix(r_coil, (slam_width * 0.36 * tip_flare) / base_comp, w);
-	float rad_y = mix(r_coil, mix(0.36, 0.22, u), w);
-	float crest_push = COLOR.g * crest_height * mix(1.0, 0.72, w);
+	float rad_x = mix(r_coil, (slam_width * 0.36 * tip_flare) / base_comp, w) * life_rad;
+	float rad_y = mix(r_coil, mix(0.36, 0.22, u), w) * life_rad;
+	float crest_push = COLOR.g * crest_height * mix(1.0, 0.72, w) * life_rad;
 
 	vec3 local_pos = P0 + R_side * (cx * rad_x) + N_up * (cz * rad_y + max(0.0, cz) * crest_push);
 	vec2 r_cz = vec2(cx, cz);
 	float n_rad_y = mix(rad_y + crest_push * 0.35, max(rad_y, rad_x * 0.72), w);
 	vec3 local_n = length(r_cz) > 0.001
-		? normalize(R_side * (cx / max(rad_x, 0.02)) + N_up * (cz / max(n_rad_y, 0.02)))
+		? normalize(R_side * (cx / max(rad_x, 0.005)) + N_up * (cz / max(n_rad_y, 0.005)))
 		: (u > 0.5 ? T : -T);
+
+	float tw = (r_ease * 2.6 + u * r_ease * 1.4) * (1.0 - w);
+	float ct = cos(tw);
+	float st = sin(tw);
+	local_pos.xz = vec2(local_pos.x * ct - local_pos.z * st, local_pos.x * st + local_pos.z * ct);
+	local_n.xz = vec2(local_n.x * ct - local_n.z * st, local_n.x * st + local_n.z * ct);
 
 	VERTEX = local_pos;
 	NORMAL = local_n;
@@ -191,8 +218,10 @@ void fragment() {
 		: 0.0;
 	ALBEDO = mix(base_col, mix(ink_color.rgb, contour_color.rgb, slam_t), max(idle_ink, slam_rim_contour));
 
+	float rim_op = (1.0 - ndv) * 0.10 * slam_t;
+	float alpha_slam = mix(idle_alpha, clamp(impact_alpha + rim_op, 0.65, 0.94), slam_t);
 	EMISSION = vec3(0.0);
-	ALPHA = mix(idle_alpha, impact_alpha, slam_t) * smoothstep(0.0, 0.08, emerge_t);
+	ALPHA = alpha_slam * smoothstep(0.0, 0.08, emerge_t) * smoothstep(0.0, 0.22, v_remain);
 }
 
 void light() {

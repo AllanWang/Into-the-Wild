@@ -619,6 +619,7 @@ func _step_vine_slam_attack(delta: float) -> void:
 				_vine_slam_props.append(prop)
 				var tel_s: float = 1.02 if _current_phase >= 2 else 1.08
 				_fire_single_vine_slam(prop, p_pos, tel_s, 22.0, 2.6, 17.0, 0.32)
+				prop.set_auto_retract_after_slam(true)
 				_vine_slam_spawned += 1
 				if _vine_slam_spawned < _vine_slam_total:
 					_vine_slam_spawn_timer = _vine_slam_spawn_interval

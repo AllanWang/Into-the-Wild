@@ -51,9 +51,12 @@ var _slam_target_reach: float = 20.6
 var _slam_target_width: float = 2.6
 var _target_slam_yaw: float = 0.0
 var _slam_yaw_initialized: bool = false
+var _last_slam_phase: float = 0.0
+var _auto_retract_after_slam: bool = false
 var _emerge_t: float = 1.0
 var _spawner_pulse_t: float = 0.0
 var _retracting: bool = false
+var _death_retracting: bool = false
 var _retract_timer: float = 0.0
 
 # Components
@@ -343,9 +346,12 @@ func configure(
 	_slam_target_reach = 20.6
 	_slam_target_width = 2.6
 	_slam_yaw_initialized = false
+	_last_slam_phase = 0.0
+	_auto_retract_after_slam = false
 	_emerge_t = 1.0
 	_spawner_pulse_t = 0.0
 	_retracting = false
+	_death_retracting = false
 	_retract_timer = 0.0
 
 	global_position = Vector3(p_pos.x, 0.0, p_pos.z)
@@ -473,6 +479,7 @@ func configure(
 			if _slam_whip_mat:
 				_slam_whip_mat.set_shader_parameter("slam_phase", 0.0)
 				_slam_whip_mat.set_shader_parameter("emerge_t", 0.0)
+				_slam_whip_mat.set_shader_parameter("retract_t", 0.0)
 				_slam_whip_mat.set_shader_parameter("slam_reach", _slam_target_reach)
 				_slam_whip_mat.set_shader_parameter("slam_width", _slam_target_width)
 			_ring_mat.set_shader_parameter("hazard_color", Color(0.32, 0.96, 0.42, 1.0))
@@ -499,6 +506,8 @@ func configure(
 
 
 func is_targetable_prop() -> bool:
+	if _is_cleaned_up or _retracting or _death_retracting:
+		return false
 	return (
 		prop_kind == PropKind.VINE_SPAWNER
 		or prop_kind == PropKind.SPORE_SAC
@@ -603,8 +612,12 @@ func trigger_vine_slam(
 		_slam_contact_shadow.visible = true
 
 
+func set_auto_retract_after_slam(enabled: bool) -> void:
+	_auto_retract_after_slam = enabled
+
+
 func retract_and_free() -> void:
-	if _is_cleaned_up:
+	if _is_cleaned_up or _retracting or _death_retracting:
 		return
 	_retracting = true
 	_retract_timer = 0.0
@@ -618,21 +631,44 @@ func _process(delta: float) -> void:
 	if _retracting:
 		_retract_timer += delta
 		if prop_kind == PropKind.SLAM_VINE and _slam_pivot:
-			var rt: float = clampf(_retract_timer / 0.38, 0.0, 1.0)
-			var ease_rt: float = rt * rt * (3.0 - 2.0 * rt)
+			var rt: float = clampf(_retract_timer / 0.48, 0.0, 1.0)
 			if _slam_whip_mat:
-				_slam_whip_mat.set_shader_parameter("emerge_t", lerpf(1.0, 0.0, ease_rt))
+				_slam_whip_mat.set_shader_parameter("emerge_t", 1.0)
+				_slam_whip_mat.set_shader_parameter("retract_t", rt)
+				var phase_decayed: float = lerpf(_last_slam_phase, 0.0, clampf(rt / 0.25, 0.0, 1.0))
+				_slam_whip_mat.set_shader_parameter("slam_phase", phase_decayed)
 			if _slam_contact_shadow:
-				_slam_contact_shadow.visible = false
+				_slam_contact_shadow.scale = Vector3.ONE * lerpf(1.6, 0.2, rt)
+				_slam_contact_shadow.visible = (rt < 0.78)
+			if _ring_disc:
+				_ring_disc.scale = Vector3.ONE * lerpf(1.65, 0.30, rt)
 			if _ring_mat:
 				_ring_mat.set_shader_parameter("fade_out", clampf(1.0 - rt, 0.0, 1.0))
-			if _retract_timer >= 0.38:
+			if _retract_timer >= 0.48:
 				_finish_destroy(false)
 			return
-		if _visual_root:
-			_visual_root.scale = _visual_root.scale.lerp(Vector3(0.10, 0.02, 0.10), clampf(14.0 * delta, 0.0, 1.0))
-		if _retract_timer >= 0.26:
-			_finish_destroy(false)
+		var dur_v: float = 0.36 if prop_kind == PropKind.VINE_SPAWNER else 0.26
+		var rt_v: float = clampf(_retract_timer / dur_v, 0.0, 1.0)
+		var ease_in_v: float = rt_v * rt_v
+		if prop_kind == PropKind.VINE_SPAWNER:
+			if _spawner_vine_mesh:
+				_spawner_vine_mesh.rotation.y += delta * 7.5
+			if _visual_root:
+				_visual_root.scale = Vector3.ONE * lerpf(1.0, 0.05, ease_in_v)
+			if _ring_disc:
+				_ring_disc.scale = Vector3.ONE * lerpf(3.0, 0.30, rt_v)
+			if _ring_mat:
+				_ring_mat.set_shader_parameter("fade_out", clampf(1.0 - rt_v, 0.0, 1.0))
+		elif _visual_root:
+			_visual_root.scale = _visual_root.scale.lerp(Vector3.ONE * 0.05, clampf(14.0 * delta, 0.0, 1.0))
+		if _retract_timer >= dur_v:
+			if _death_retracting:
+				_is_cleaned_up = true
+				set_process(false)
+				visible = false
+				queue_free()
+			else:
+				_finish_destroy(false)
 		return
 
 	if _hit_flash_timer > 0.0:
@@ -704,9 +740,17 @@ func _process(delta: float) -> void:
 					else:
 						slam_phase_val = 0.0
 						_slam_state = 0
+						if _auto_retract_after_slam:
+							_last_slam_phase = 0.0
+							if _slam_whip_mat:
+								_slam_whip_mat.set_shader_parameter("emerge_t", e_ease)
+								_slam_whip_mat.set_shader_parameter("slam_phase", 0.0)
+							retract_and_free()
+							return
 					if _ring_mat:
 						_ring_mat.set_shader_parameter("progress", 1.0 if _slam_timer < 0.28 else 0.15)
 
+				_last_slam_phase = slam_phase_val
 				if _slam_whip_mat:
 					_slam_whip_mat.set_shader_parameter("emerge_t", e_ease)
 					_slam_whip_mat.set_shader_parameter("slam_phase", slam_phase_val)
@@ -767,6 +811,22 @@ func _on_health_changed(cur_hp: float, max_hp: float) -> void:
 
 
 func _on_died() -> void:
+	if prop_kind == PropKind.VINE_SPAWNER and not _is_cleaned_up and not _death_retracting:
+		_death_retracting = true
+		_retracting = true
+		_retract_timer = 0.0
+		if is_in_group("active_enemies"):
+			remove_from_group("active_enemies")
+		if _body_col:
+			_body_col.set_deferred("disabled", true)
+		if hurtbox_comp:
+			hurtbox_comp.set_active_deferred(false)
+		if _hp_bar_root:
+			_hp_bar_root.visible = false
+		if _spawner_vine_mesh:
+			_spawner_vine_mesh.material_override = WoodyBriarScript.get_matte_vine_material()
+		prop_destroyed.emit(self, true)
+		return
 	_finish_destroy(true)
 
 
